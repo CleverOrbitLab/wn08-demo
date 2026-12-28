@@ -1,6 +1,13 @@
 'use strict';
 
 const strokes = {
+  pencil:'M15 5l4 4M4 16L17 3a2.83 2.83 0 0 1 4 4L8 20l-5 1z',
+  eye:'M2 12Q12 -4 22 12Q12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  eyeOff:'M2 2l20 20M6 6Q3 8 2 12q6 10 15 6M10 5q7-1 12 7l-3 4M9 9a4 4 0 0 0 6 6',
+  trashBin:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
+  wavesOff:'M3 3l18 18M10 7q2.5 2 5-1t6 0M3 12q2.3-3 4.6-1.4M15 12q3-4 6 0M3 18q3-4 6 0t6 0',
+  waves:'M3 6q3-4 6 0t6 0 6 0M3 12q3-4 6 0t6 0 6 0M3 18q3-4 6 0t6 0 6 0',
+
   back:'M15 5l-7 7 7 7', next:'M9 5l7 7-7 7', down:'m5 9 7 7 7-7', close:'m6 6 12 12M18 6 6 18', check:'m4 12 5 5L20 6',
   power:'M12 2v10M6 5a9 9 0 1 0 12 0', dots:'M5 12h.01M12 12h.01M19 12h.01', more:'M12 5h.01M12 12h.01M12 19h.01',
   sound:'M9 18V5l11-3v13M9 8l11-3M9 17a3 2 0 1 0 0 2M20 14a3 2 0 1 0 0 2', star:'M4 19V5l8 9 8-9v14',
@@ -76,12 +83,16 @@ const initial = {
     {...sceneDefaults,id:'relax',name:'Relax Mode',sound:'Birds'},
     {...sceneDefaults,id:'sleep',name:'Sleep Mode',sound:'Birds',cover:'sleep'}
   ],
-  programs:seedPrograms, plan:false, locked:true, power:true,
+  programs:[], plan:false, locked:true, power:true,
   volume:50, brightness:50, color:'Off', digital:7, warm:0, indicator:false,
   track:trackDefault, playing:false, timerEnd:0
 };
+// A separate review tab can walk through setup without changing a saved demo.
+const firstPreview=location.hash==='#first-program';
+const demoStorage=()=>firstPreview?sessionStorage:localStorage;
+const demoKey=firstPreview?'wn08-first-program':'wn08-demo';
 let saved = {};
-try { saved = JSON.parse(localStorage.getItem('wn08-demo') || '{}'); } catch {}
+try { saved = JSON.parse(demoStorage().getItem(demoKey) || '{}'); } catch {}
 const state = {...initial,...saved,playing:false};
 const phone = document.querySelector('#phone');
 const screen = document.querySelector('#screen');
@@ -111,7 +122,7 @@ let audioGain;
 let audioFilter;
 
 function persist() {
-  try { localStorage.setItem('wn08-demo', JSON.stringify(state)); } catch {}
+  try { demoStorage().setItem(demoKey, JSON.stringify(state)); } catch {}
 }
 function fit() {
   const viewport = document.querySelector('#viewport');
@@ -200,28 +211,33 @@ function soundList(source, action, selection = '') {
 function favoriteContent() {
   return state.scenes.map(scene => `<div class="scene-wrap">${button(scene.name,'playScene',`${image(scene.cover)}<span><strong>${escapeText(scene.name)}</strong><small>${escapeText(scene.sound || 'No Sound')} · ${durationText(scene.duration)}</small></span>`,'scene',`data-value="${scene.id}"`)}${button('Options for ' + scene.name,'sceneMenu',icon('more'),'scene-menu',`data-value="${scene.id}"`)}</div>`).join('');
 }
+function needsProgramSetup(){
+  return state.planBabyIndex==null && !state.programs.length;
+}
 function programContent() {
-  if (!state.plan) return `<div class="empty-program">${image('program')}<p>Select a sleep plan based on your baby's age.</p></div>`;
+  if(needsProgramSetup())return `<div class="empty-program">${image('program')}<p>Select a sleep plan based on your baby's age.</p></div>`;
+
+  if(!state.programs.length)return '<div class="empty-program">Add a program to get started.</div>';
   return groups.map(([group,glyph]) => {
     const entries = state.programs.filter(program => program.group === group).sort((a,b)=>a.start.localeCompare(b.start));
     if (!entries.length) return '';
-    return `<section class="program-group"><h3>${icon(glyph)}${group}</h3>${entries.map(program => {
-      const color = colorValue(program.color);
-      return `<div class="program-card ${program.enabled ? '' : 'disabled-program'}">${button('Edit ' + program.start + ' ' + program.name,'editProgram',`<i style="background:${color}"></i><span>${program.start} ${durationText(program.duration)}<small>${icon('sound')}${escapeText(program.sound || 'No Sound')} &nbsp;${icon('timer')}${escapeText(program.repeat)}</small></span>`,'program-details',`data-value="${program.id}"`)}${settingSwitch((program.enabled ? 'Disable ' : 'Enable ') + program.start,program.enabled,'toggleProgram',program.id)}</div>`;
-    }).join('')}</section>`;
-  }).join('') + button('Add Program','addProgram','＋ &nbsp;Add','panel-action program-add');
+    return `<section class="program-group"><h3>${icon(glyph)}${group}</h3>${entries.map(program=>programCards(program)).join('')}</section>`;
+  }).join('');
 }
 function home() {
-  const title = selectedTab === 'favorite' ? 'Favorite' : selectedTab === 'sound' ? 'Sound' : state.plan ? 'Li' : 'Program';
+  const title = selectedTab === 'favorite' ? 'Favorite' : selectedTab === 'sound' ? 'Sound' : 'Program';
   const controls = [['favorite','Favorite','star'],['sound','Sound','sound'],['program','Program','calendar']];
   const shortcuts = round(state.power ? 'Turn device off' : 'Turn device on','power','power') + round('Device options','deviceMenu','dots');
   const connection = `<span class="connect">${icon('battery')}${icon('wifi')}${icon('bluetooth')}</span>`;
   const playingPanel = layerStack[0]?.name === 'player';
   const isOpen = !closedPanel && state.power && !playingPanel;
-  const panel = isOpen ? `<section class="control-panel">${button('Collapse ' + title,'collapse',`<span>${title}</span>${icon('down')}`,'panel-heading')}
+  const heading = selectedTab === 'program' && state.planBabyIndex != null
+    ? programBabyHeading()
+    : button('Collapse ' + title,'collapse',`<span>${title}</span>${icon('down')}`,'panel-heading');
+  const panel = isOpen ? `<section class="control-panel">${heading}
     ${selectedTab === 'sound' ? segment(['Local Sound','Online Sound'],soundSource,'soundSource') : ''}
     <div class="panel-scroll">${selectedTab === 'favorite' ? favoriteContent() : selectedTab === 'sound' ? soundList(soundSource,'selectTrack',state.playing ? state.track : '') : programContent()}</div>
-    ${selectedTab === 'favorite' ? button('Add a Scene','addScene','＋ &nbsp;Add a Scene','panel-action') : selectedTab === 'program' && !state.plan ? button('Get Started','startPlan','Get Started','panel-action') : ''}
+    ${selectedTab === 'favorite' ? button('Add','addScene','＋ &nbsp;Add','panel-action') : selectedTab === 'program' && needsProgramSetup() ? button('Get Started','startPlan','Get Started','panel-action') : selectedTab === 'program' ? button('Add Program','addProgram','＋ &nbsp;Add Program','panel-action program-add') : ''}
   </section>` : '';
   const light = state.color === 'Off' ? '' : `style="background:${colorValue(state.color)}"`;
   return `${appbar(state.name,'devices',shortcuts,connection)}
@@ -286,6 +302,7 @@ function layer(name, data = {}) {
 }
 function popLayer() {
   layerStack.pop();
+  if(page==='ageGenerating')waitForSchedule();
   render(false);
 }
 function sheet(title, content, size = 'large', confirm = '') {
@@ -313,9 +330,9 @@ function timerLabel() {
 }
 function wheel(axis, value, unit, max) {
   const format = n => n === -1 ? '∞' : String(n).padStart(2,'0');
-  const min = axis === 'Hours' && layerStack.at(-1)?.name === 'duration' ? -1 : 0;
+  const min = axis === 'Hours' && layerStack.at(-1)?.name === 'duration' && !sequenceEditor() ? -1 : 0;
   const options = Array.from({length:max-min+1},(_,i)=>i+min);
-  return `<div class="wheel" data-wheel="${axis}">${[-2,-1,0,1,2].map(offset=>{
+  return `<div class="wheel" data-wheel="${axis}" data-current="${value}">${[-2,-1,0,1,2].map(offset=>{
     const candidate = value + offset;
     if (!offset) return `<select aria-label="${axis}" data-field="${axis}">${options.map(n=>`<option value="${n}" ${n===value?'selected':''}>${format(n)}</option>`).join('')}</select><span>${unit}</span>`;
     if (candidate < min || candidate > max) return '<span></span>';
@@ -326,7 +343,7 @@ function timePicker(kind) {
   const duration = kind === 'duration';
   const hours = timeDraft<0 ? -1 : Math.floor(timeDraft/60);
   const minutes = timeDraft<0 ? 0 : timeDraft%60;
-  const presets = [[30,'30','min'],[60,'60','min'],[120,'2','h'],...(duration?[[-1,'∞','']]:[])];
+  const presets = [[30,'30','min'],[60,'60','min'],[120,'2','h'],...(duration&&!sequenceEditor()?[[-1,'∞','']]:[])];
   return sheet(duration?'Duration':'Timer',`<div class="wheels">${wheel('Hours',hours,'h',23)}${wheel('Minutes',minutes,'min',59)}</div>
     <div class="presets">${presets.map(([n,label,unit])=>button(n<0?'No limit':n+' minutes','preset',`${label}<small>${unit}</small>`,timeDraft===n?'selected':'',`data-value="${n}"`)).join('')}</div>
     ${duration?'':button('Reset','resetTimer','Reset','reset')}`, duration ? 'duration-sheet' : 'timer-sheet','applyTime');
@@ -360,10 +377,15 @@ function renderLayer() {
     }
     case 'background':
       panel = sheet('Scene Background',`<div class="gallery">${['relax','sleep'].map(name=>button(name==='relax'?'Relax background':'Sleep background','setCover',image(name),'',`data-value="${name}"`)).join('')}</div>`); break;
-    case 'start':
-      panel = sheet('Start Time',`<input class="textbox" aria-label="Start Time" type="time" value="${startDraft}" data-field="startDraft">`,'compact','applyStart'); break;
-    case 'repeat':
-      panel = sheet('Repeat',`<div class="settings-group">${days.map(day=>row(day,'day','',''+(repeatDraft.includes(day)?'✓':'' )).replace('data-action="day"',`data-action="day" data-value="${day}"`)).join('')}</div>`,'medium','applyRepeat'); break;
+    case 'start': panel=startPanel(); break;
+    case 'repeat': panel=repeatPanel(); break;
+    case 'exitSchedule':
+      panel=dialog('Exiting will not save any changes. Are you sure you want to exit?','','exitSchedule','Confirm','','confirmation'); break;
+    case 'profileForm':
+      panel=dialog(top.index<0?'Add Baby':"Edit baby's profile",'','saveProfile','Save',
+        `<input class="textbox" id="profile-name" aria-label="Baby name" placeholder="Baby name" maxlength="30" value="${escapeText(profiles()[top.index]||'')}">`); break;
+    case 'replacePlan':
+      panel = dialog('Replace Existing Programs?', 'Saving this sleep plan will replace all existing programs, including those you created manually. This action cannot be undone.', 'confirmReplacePlan', 'Replace'); break;
     case 'deleteProgram': panel = dialog('Delete Program','Delete this program?','confirmDeleteProgram','Delete'); break;
     case 'deleteDevice':
     case 'clearDevice': panel = dialog(name==='deleteDevice'?'Delete device?':'Remove device and clear all data?','','confirmDeleteDevice','Confirm','','confirmation'); break;
@@ -392,8 +414,8 @@ function render(animate = true) {
   const editorY = oldEditor?.scrollTop;
   const settingsY = screen.dataset.route === page ? oldScroll?.scrollTop : 0;
   const sheetY = sheetKey === oldSheetKey ? oldSheet?.scrollTop : 0;
-  phone.className = page === 'devices' ? 'device-list' : page === 'home' ? 'night' : '';
-  screen.innerHTML = page === 'devices' ? deviceHome() : page === 'home' ? home() : page === 'editor' ? editor() : settingsPage();
+  phone.className = page === 'devices' ? 'device-list' : page === 'home' || page.startsWith('age') ? 'night' : '';
+  screen.innerHTML = routineViews[page] ? routineViews[page]() : page === 'devices' ? deviceHome() : page === 'home' ? home() : page === 'editor' ? editor() : settingsPage();
   layers.innerHTML = renderLayer();
   screen.inert = layerStack.length > 0;
   if (layerStack.length) screen.setAttribute('aria-hidden','true');
@@ -504,10 +526,28 @@ function moveTrack(step) {
   const nextIndex = index < 0 ? (step > 0 ? 0 : soundSequence.length - 1) : (index+step+soundSequence.length)%soundSequence.length;
   changeTrack(soundSequence[nextIndex],state.playing);
 }
+function refreshTimePicker() {
+  const values = {Hours:timeDraft < 0 ? -1 : Math.floor(timeDraft/60), Minutes:Math.max(0,timeDraft)%60};
+  for (const column of layers.querySelectorAll('.wheel[data-wheel]')) {
+    const axis = column.dataset.wheel;
+    const value = values[axis];
+    const select = column.querySelector('select');
+    if (Number(column.dataset.current) === value) continue;
+    const template = document.createElement('template');
+    template.innerHTML = wheel(axis,value,axis==='Hours'?'h':'min',axis==='Hours'?23:59);
+    const next = Array.from(template.content.firstElementChild.children);
+    for (const index of [0,1,4,5]) column.children[index].replaceWith(next[index]);
+    select.value = String(value);
+    column.dataset.current = String(value);
+  }
+  for (const preset of layers.querySelectorAll('[data-action="preset"]')) {
+    preset.classList.toggle('selected',Number(preset.dataset.value)===timeDraft);
+  }
+}
 function updateWheel(axis, value) {
   if (axis === 'Hours') timeDraft = value < 0 ? -1 : value * 60 + Math.max(0,timeDraft)%60;
   else timeDraft = Math.floor(Math.max(0,timeDraft)/60)*60+value;
-  render(false);
+  refreshTimePicker();
 }
 function hslToHex(hue, index) {
   const light = (.18+index*.13);
@@ -519,7 +559,8 @@ function hslToHex(hue, index) {
   return '#'+component(0)+component(8)+component(4);
 }
 function setColor(value) {
-  if (page === 'editor') draft.color = value;
+  if(page==='step' && value==='Off' && draft.color!=='Off') draft.lastColor=draft.color;
+  if (page === 'editor'||page==='step') draft.color = value;
   else { state.color = value; persist(); }
 }
 const handlers = {
@@ -571,23 +612,15 @@ const handlers = {
   },
   editScene:({value})=>startEditor('scene',value),
   addScene:()=>startEditor('scene'),
-  editProgram:({value})=>startEditor('program',value),
-  addProgram:()=>startEditor('program'),
-  startPlan:()=>{state.plan=true;persist();render();},
-  toggleProgram:({value})=>{
-    const program=state.programs.find(item=>item.id===value);
-    program.enabled=!program.enabled;persist();render(false);showFeedback('loading');
-  },
   deleteProgram:()=>layer('deleteProgram'),
-  confirmDeleteProgram:()=>{state.programs=state.programs.filter(item=>item.id!==draft.id);persist();endEditor(false);},
   cancelEditor:()=>endEditor(false),
   saveEditor:()=>endEditor(true),
   preview,
   background:()=>layer('background'),
   setCover:({value})=>{draft.cover=value;popLayer();},
-  draftSound:({value})=>{draft.sound=draft.sound===value?'':value;render(false);},
+  draftSound:({value})=>{draft.sound=page!=='step'&&draft.sound===value?'':value;syncPreview();render(false);},
   editorSounds:()=>layer('sounds',{context:'editor'}),
-  draftSoundPicker:({value})=>{draft.sound=value;popLayer();},
+  draftSoundPicker:({value})=>{draft.sound=value;syncPreview();popLayer();},
   lightTab:({value})=>{lightTab=value;render(false);},
   color:({value})=>{setColor(value);render(false);},
   openCustom:()=>layer('custom'),
@@ -599,19 +632,22 @@ const handlers = {
   nextTrack:()=>{moveTrack(1);render(false);},
   playerSounds:()=>{pickerSource='Local Sound';layer('sounds',{context:'player'});},
   playerLight:()=>layer('light'),
-  duration:()=>{timeDraft=draft.duration ?? 30;layer('duration');},
+  duration:()=>{timeDraft=sequenceEditor() && draft.duration<0?30:draft.duration ?? 30;layer('duration');},
   timer:()=>{timeDraft=Math.max(0,Math.ceil((state.timerEnd-Date.now())/60000));layer('timer');},
-  preset:({value})=>{timeDraft=Number(value);render(false);},
+  preset:({value})=>{timeDraft=Number(value);refreshTimePicker();},
   wheel:({axis,value})=>updateWheel(axis,Number(value)),
   resetTimer:()=>{timeDraft=0;render(false);},
   applyTime:()=>{
-    if(layerStack.at(-1)?.name==='duration') draft.duration=timeDraft;
+    if(layerStack.at(-1)?.name==='duration'){if(!timeDraft)return toast('Set a duration');draft.duration=timeDraft;}
     else {state.timerEnd=timeDraft>0 ? Date.now()+timeDraft*60000 : 0;persist();}
     popLayer();
   },
   openStart:()=>{startDraft=draft.start || '19:30';layer('start');},
-  applyStart:()=>{draft.start=startDraft;popLayer();},
-  openRepeat:()=>{repeatDraft=draft.repeat==='Daily'?[...days]:draft.repeat.split(', ');layer('repeat');},
+  applyStart:()=>{
+    if(!validStart(routine.key,startDraft))return toast('Choose a time from '+slots[routine.key].min+' to '+slots[routine.key].max);
+    draft.start=startDraft;popLayer();
+  },
+  openRepeat:()=>{repeatDraft=draft.repeat==='Daily'?[...days]:draft.repeat==='Once'?[]:draft.repeat.split(', ');layer('repeat');},
   day:({value})=>{repeatDraft=repeatDraft.includes(value)?repeatDraft.filter(day=>day!==value):[...repeatDraft,value];render(false);},
   applyRepeat:()=>{draft.repeat=repeatDraft.length===7?'Daily':days.filter(day=>repeatDraft.includes(day)).join(', ')||'Once';popLayer();},
   settings:()=>nav('settings'),
@@ -654,7 +690,7 @@ phone.addEventListener('input',event=>{
   const input=event.target;
   const key=input.dataset.field;
   if(!key || ['Hours','Minutes'].includes(key)) return;
-  if(key==='startDraft') { if(input.value) startDraft=input.value;return; }
+
   if(input.type==='range'){
     const value=Number(input.value);
     if(key.startsWith('draft.')) draft[key.slice(6)]=value;
@@ -671,7 +707,9 @@ phone.addEventListener('change',event=>{
 });
 phone.addEventListener('keydown',event=>{
   if(event.key!=='Escape')return;
-  if(layerStack.length)popLayer();
+  if(document.querySelector('.step-menu'))closeOptions(true);
+  else if(layerStack.length)popLayer();
+  else if(routineViews[page])routineBack();
   else if(page==='editor')endEditor(false);
   else {
     const back={home:'devices',settings:'home',info:'settings',brightness:'settings',share:'settings',speaker:'home'}[page];
@@ -702,7 +740,7 @@ layers.addEventListener('wheel',event=>{
 function shiftWheel(axis, step) {
   const hours=axis==='Hours';
   const value=hours ? (timeDraft<0 ? -1 : Math.floor(timeDraft/60)) : Math.max(0,timeDraft)%60;
-  const min=hours && layerStack.at(-1)?.name==='duration' ? -1 : 0;
+  const min=hours && layerStack.at(-1)?.name==='duration' && !sequenceEditor() ? -1 : 0;
   updateWheel(axis,Math.max(min,Math.min(hours?23:59,value+step)));
 }
 setInterval(()=>{
@@ -720,4 +758,3 @@ setInterval(()=>{
 document.querySelector('.status-icons').innerHTML=icon('signal')+icon('wifi')+icon('battery');
 window.addEventListener('resize',fit);
 fit();
-render();
