@@ -214,6 +214,9 @@ function favoriteContent() {
 function needsProgramSetup(){
   return state.planBabyIndex==null && !state.programs.length;
 }
+function programGroupTitle(group) {
+  return {'Wake Up':'Time to Rise',Bedtime:'Time for Bed'}[group] ?? group;
+}
 function programContent() {
   if(needsProgramSetup())return `<div class="empty-program">${image('program')}<p>Select a sleep plan based on your baby's age.</p></div>`;
 
@@ -221,7 +224,7 @@ function programContent() {
   return groups.map(([group,glyph]) => {
     const entries = state.programs.filter(program => program.group === group).sort((a,b)=>a.start.localeCompare(b.start));
     if (!entries.length) return '';
-    return `<section class="program-group"><h3>${icon(glyph)}${group}</h3>${entries.map(program=>programCards(program)).join('')}</section>`;
+    return `<section class="program-group"><h3>${icon(glyph)}${programGroupTitle(group)}</h3>${entries.map(program=>programCards(program)).join('')}</section>`;
   }).join('');
 }
 function home() {
@@ -386,6 +389,10 @@ function renderLayer() {
         `<input class="textbox" id="profile-name" aria-label="Baby name" placeholder="Baby name" maxlength="30" value="${escapeText(profiles()[top.index]||'')}">`); break;
     case 'replacePlan':
       panel = dialog('Replace Existing Programs?', 'Saving this sleep plan will replace all existing programs, including those you created manually. This action cannot be undone.', 'confirmReplacePlan', 'Replace'); break;
+    case 'discardRoutine':
+      panel=dialog('Discard changes?', 'Your changes will not be saved.', 'discardRoutine','Discard'); break;
+    case 'runningRoutine':
+      panel=dialog('Program in progress', 'This program is running. Save your changes?', 'saveRunning','Save'); break;
     case 'deleteProgram': panel = dialog('Delete Program','Delete this program?','confirmDeleteProgram','Delete'); break;
     case 'deleteDevice':
     case 'clearDevice': panel = dialog(name==='deleteDevice'?'Delete device?':'Remove device and clear all data?','','confirmDeleteDevice','Confirm','','confirmation'); break;
